@@ -26,6 +26,7 @@ if (-not (Test-Path $outDir)) {
 $outDll = Join-Path $outDir "StrategyTrafficExtMod.dll"
 
 $sources = @(
+    "ModSettings.cs",
     "ModInfo.cs",
     "TmpeInterop.cs",
     "TrafficAnalyzer.cs",

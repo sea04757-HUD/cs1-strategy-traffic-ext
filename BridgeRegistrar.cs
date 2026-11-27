@@ -141,11 +141,16 @@ namespace StrategyTrafficExtMod
 
     public sealed class TrafficLoadingExtension : LoadingExtensionBase
     {
+        public static volatile bool CityLoaded;
+        internal static volatile bool PendingAutoOptimize;
+
         public override void OnLevelLoaded(LoadMode mode)
         {
             base.OnLevelLoaded(mode);
             if (mode == LoadMode.NewGame || mode == LoadMode.LoadGame || mode == LoadMode.NewGameFromScenario)
             {
+                CityLoaded = true;
+                PendingAutoOptimize = ModSettings.Current.AutoOptimizeOnLoad;
                 TrafficActions.ResetSessionState();
                 BridgeRegistrar.TryRegister();
             }
@@ -153,6 +158,8 @@ namespace StrategyTrafficExtMod
 
         public override void OnLevelUnloading()
         {
+            CityLoaded = false;
+            PendingAutoOptimize = false;
             BridgeRegistrar.UnregisterAll();
             TrafficActions.ResetSessionState();
             base.OnLevelUnloading();
@@ -162,15 +169,94 @@ namespace StrategyTrafficExtMod
     public sealed class TrafficThreadingExtension : ThreadingExtensionBase
     {
         private float _retryElapsed;
+        private float _loadDelayElapsed;
+        private float _autoClearElapsed;
 
         public override void OnUpdate(float realTimeDelta, float simulationTimeDelta)
         {
-            if (BridgeRegistrar.IsRegistered) return;
-            _retryElapsed += realTimeDelta;
-            // Idempotent retry up to 10s in case core mod initializes after this extension
-            if (_retryElapsed >= 1.0f && _retryElapsed <= 10.0f)
+            if (!TrafficLoadingExtension.CityLoaded)
             {
-                BridgeRegistrar.TryRegister();
+                _retryElapsed = 0f;
+                _loadDelayElapsed = 0f;
+                _autoClearElapsed = 0f;
+                return;
+            }
+
+            if (!BridgeRegistrar.IsRegistered)
+            {
+                _retryElapsed += realTimeDelta;
+                // Idempotent retry up to 10s in case core mod initializes after this extension
+                if (_retryElapsed >= 1.0f && _retryElapsed <= 10.0f)
+                {
+                    BridgeRegistrar.TryRegister();
+                }
+            }
+
+            if (TrafficLoadingExtension.PendingAutoOptimize)
+            {
+                _loadDelayElapsed += realTimeDelta;
+                // Wait 3s after city load so TM:PE and road flags settle
+                if (_loadDelayElapsed >= 3.0f)
+                {
+                    TrafficLoadingExtension.PendingAutoOptimize = false;
+                    SimulationManager sim = SimulationManager.instance;
+                    if (sim != null)
+                    {
+                        ModSettings settings = ModSettings.Current;
+                        sim.AddAction(delegate()
+                        {
+                            try
+                            {
+                                if (!TrafficLoadingExtension.CityLoaded) return;
+                                Dictionary<string, object> args = new Dictionary<string, object>();
+                                args["districtId"] = 0;
+                                args["mode"] = "remove_minor";
+                                args["respectCustom"] = settings.RespectCustomLights;
+                                Dictionary<string, object> res = TrafficActions.ExecuteOptimizeTrafficLights(args);
+                                if (res != null && res.ContainsKey("message"))
+                                {
+                                    UnityEngine.Debug.Log("[StrategyTrafficExt] AutoOptimizeOnLoad: " + res["message"]);
+                                }
+                            }
+                            catch (Exception ex)
+                            {
+                                UnityEngine.Debug.LogWarning("[StrategyTrafficExt] AutoOptimizeOnLoad failed: " + ex.Message);
+                            }
+                        });
+                    }
+                }
+            }
+
+            if (ModSettings.Current.AutoClearStuck)
+            {
+                _autoClearElapsed += realTimeDelta;
+                if (_autoClearElapsed >= 45.0f)
+                {
+                    _autoClearElapsed = 0f;
+                    SimulationManager sim = SimulationManager.instance;
+                    if (sim != null && !sim.SimulationPaused && !sim.ForcedSimulationPaused)
+                    {
+                        ModSettings settings = ModSettings.Current;
+                        sim.AddAction(delegate()
+                        {
+                            try
+                            {
+                                if (!TrafficLoadingExtension.CityLoaded) return;
+                                Dictionary<string, object> args = new Dictionary<string, object>();
+                                args["districtId"] = 0;
+                                args["maxCount"] = 10;
+                                args["minBlockCounter"] = 180;
+                                args["includeCargo"] = false;
+                                args["forceWithTmpe"] = !settings.RespectTmpe;
+                                TrafficActions.ExecuteClearStuckVehicles(args);
+                            }
+                            catch (Exception ex)
+                            {
+                                UnityEngine.Debug.LogWarning("[StrategyTrafficExt] AutoClearStuck failed: " + ex.Message);
+                            }
+                        });
+                    }
+                }
             }
         }
     }
