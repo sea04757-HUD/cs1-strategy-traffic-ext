@@ -1,0 +1,10 @@
+﻿安装说明 / Install Guide (Strategy Traffic Relief Extension v1.0.0)
+=================================================================
+1. 将本压缩包内的 StrategyTrafficExtMod 整个文件夹解压到：
+   %LOCALAPPDATA%\Colossal Order\Cities_Skylines\Addons\Mods\
+   （最终路径应为 ...\Addons\Mods\StrategyTrafficExtMod\StrategyTrafficExtMod.dll）
+2. 本 Mod 为轻量级零 Harmony 扩展插件，需配合核心 Mod（StrategyBridgeMod）与 AI 策略指挥台使用。
+3. 启动《城市：天际线》，在“内容管理器 → 模组”中同时启用：
+   - Strategy Bridge Mod (Core)
+   - Strategy Traffic Relief Extension
+4. 可与 TM:PE 安全共存：启用 TM:PE 时自动保护其定时/手动红绿灯，且死锁车辆疏通默认让位。
